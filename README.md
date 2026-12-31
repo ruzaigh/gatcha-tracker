@@ -2,8 +2,8 @@
 
 Tracks pity, pulls, characters, stamina and events for Honkai: Star Rail, Zenless Zone Zero, Wuthering Waves and NIKKE. React, TypeScript and Firebase, on the free Spark plan.
 
-**Working now:** sign in, invite codes, Log pulls with preview and undo, security rules for all player data.
-**Next:** Overview, Stamina, Timeline, Banners, Collection, History, Admin, and the daily sync.
+**Working now:** sign in, invite codes, Log pulls, Overview, the daily game data sync, and security rules for all player data.
+**Next:** Stamina, Timeline, Banners, Collection, History, Admin.
 
 ## Run it
 
@@ -43,6 +43,7 @@ src/session/   Who is signed in
 src/screens/   One file or folder per screen
 src/ui/        Shared components and hooks
 scripts/       Pity numbers, sample data, admin commands
+scripts/sync/  The daily sync and its safety checks
 firestore.rules
 ```
 
@@ -85,6 +86,22 @@ A batch can hold at most 6 top-rarity hits. Security rules have no loops and a l
 ## Pity numbers
 
 They're in `scripts/gameData.ts` with sources. None of the games publish soft pity, so those are community figures. ZZZ's W-Engine (65) and Bangboo (65) values are the least certain.
+
+## Daily sync
+
+Brings in events, banners and Wuthering Waves characters from fan-run sites. Nothing shows in the app until an admin approves it. Times are for the Europe server; change `PLAYER_SERVER` in `scripts/sync/sources.ts` for another one.
+
+```sh
+npm run sync -- --dry-run    # shows the rows, saves nothing, needs no key
+```
+
+**Do a dry run first.** The sync is tested against copies of each site's replies, not the live sites.
+
+To run it every day:
+
+1. In Google Cloud, make a separate service account for the sync with only the **Cloud Datastore User** role. Don't reuse the admin key. This one can't change sign-ins or admins, but it can write anywhere in Firestore, because Google has no per-collection roles.
+2. Create a JSON key for it. In GitHub, go to Settings > Secrets and variables > Actions, and add the whole file as `SYNC_SERVICE_ACCOUNT`. Then delete the file.
+3. Merge to the default branch, because GitHub only runs schedules from there. **Actions > Sync game data > Run workflow** starts it by hand, as a dry run unless you untick the box.
 
 ## Put it online
 

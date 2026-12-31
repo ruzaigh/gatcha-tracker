@@ -21,6 +21,8 @@
 .hiddenLegend { position: absolute; clip-path: inset(50%); }
 .header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 20px 20px 0; }
 
+.close { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; color: var(--link); font-weight: 700; }
+
 .picker {
   position: relative;
   display: flex;

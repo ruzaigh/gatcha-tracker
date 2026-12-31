@@ -1,12 +1,10 @@
+import { poolsOf, type PoolRef } from '../../domain/pools';
 import { previewPulls, type BatchSize } from '../../domain/pullRules';
 import type { Banner, Game, Item, PityState, Pool } from '../../domain/types';
 
 /** Something you can pull on: a current banner, or a permanent pool. */
-export interface Target {
+export interface Target extends PoolRef {
   key: string;
-  game: Game;
-  poolKey: string;
-  pool: Pool;
   banner: Banner | null;
   title: string;
 }
@@ -32,22 +30,17 @@ export interface ResolvedHit {
 }
 
 export function buildTargets(games: Game[], banners: Banner[]): Target[] {
-  return games.flatMap((game) =>
-    Object.entries(game.pools).flatMap(([poolKey, pool]): Target[] => {
-      const target = (banner: Banner | null): Target => ({
-        key: [game.id, poolKey, banner?.id ?? ''].join('/'),
-        game, poolKey, pool, banner,
-        title: banner?.name ?? pool.name,
-      });
-      const running = banners.filter((b) => b.gameId === game.id && b.poolKey === poolKey);
-      // With no banner in our data you can still log, just without the featured name.
-      return running.length ? running.map(target) : [target(null)];
-    }),
-  ).sort((a, b) => a.game.order - b.game.order || poolRank(a) - poolRank(b));
+  return games.flatMap(poolsOf).flatMap(({ game, poolKey, pool }) => {
+    const target = (banner: Banner | null): Target => ({
+      key: [game.id, poolKey, banner?.id ?? ''].join('/'),
+      game, poolKey, pool, banner,
+      title: banner?.name ?? pool.name,
+    });
+    const running = banners.filter((b) => b.gameId === game.id && b.poolKey === poolKey);
+    // With no banner in our data you can still log, just without the featured name.
+    return running.length ? running.map(target) : [target(null)];
+  });
 }
-
-/** Firestore returns map keys in alphabetical order, so put banners first, characters before weapons. */
-const poolRank = ({ pool }: Target) => (pool.hasBanners ? 0 : 2) + (pool.kinds.includes('character') ? 0 : 1);
 
 export function buildChoices({ pool, banner }: Target, standard: Item[]): Choice[] {
   const featured: Choice[] = !pool.hasBanners

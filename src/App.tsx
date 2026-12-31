@@ -1,9 +1,11 @@
 import { Navigate, Route, Routes } from 'react-router';
 import { JoinScreen } from './screens/JoinScreen';
 import { LogPullsScreen } from './screens/logPulls/LogPullsScreen';
+import { OverviewScreen } from './screens/overview/OverviewScreen';
 import { SignInScreen } from './screens/SignInScreen';
 import { useSession } from './session/SessionProvider';
 import { Button } from './ui/Button';
+import { NavBar } from './ui/NavBar';
 import { Page } from './ui/Page';
 
 /** Does the job of route guards: each session state only has the routes it's allowed. */
@@ -33,8 +35,11 @@ export function App() {
     case 'member':
       return (
         <Routes>
+          <Route element={<NavBar />}>
+            <Route path="/" element={<OverviewScreen uid={session.uid} />} />
+          </Route>
           <Route path="/log" element={<LogPullsScreen uid={session.uid} />} />
-          <Route path="*" element={<Navigate to="/log" replace />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       );
   }

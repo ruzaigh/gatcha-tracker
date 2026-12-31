@@ -1,5 +1,6 @@
-import { hasGuarantee, type Preview } from '../../domain/pullRules';
-import type { PityState, Pool } from '../../domain/types';
+/** What pity and pull results say in words. */
+import { hasGuarantee, type Preview } from './pullRules';
+import type { PityState, Pool } from './types';
 
 /** "a 5★", "an S-Rank", "an SSR" */
 const withArticle = (rarity: string) => `${rarity.startsWith('S') ? 'an' : 'a'} ${rarity}`;
@@ -50,4 +51,41 @@ export function describeResult(pool: Pool, preview: Preview): { title: string; n
       default: return `No ${top} in this batch. The next one is still ${odds}.`;
     }
   }
+}
+
+/** Short answer to "what's the next one?" for a list. */
+export function describeOdds(pool: Pool, { guaranteed }: PityState): string {
+  if (!pool.resetsOnTop) return 'Exchange tickets';
+  if (pool.featuredOdds === 'always') return 'Always featured';
+  if (!hasGuarantee(pool)) return 'No featured item';
+  return guaranteed ? 'Guaranteed' : pool.featuredOdds;
+}
+
+export function describeRemaining(pool: Pool, { count }: PityState): string {
+  const left = Math.max(0, pool.hardPity - count);
+  if (!pool.resetsOnTop) return left ? `${plural(left, 'ticket')} to go` : 'Ready to exchange';
+  return `Hard pity in ${left}`;
+}
+
+/** The big line above the pull sheet. */
+export function describeHeadline(pool: Pool, pity: PityState): { title: string; note: string } {
+  const { count } = pity;
+  const left = pool.hardPity - count;
+  const top = pool.topRarity;
+  if (!pool.resetsOnTop) {
+    return {
+      title: left > 0 ? `${plural(left, 'ticket')} until an exchange` : `You can exchange for an ${top}`,
+      note: `${pool.name}. ${count} of ${pool.hardPity} tickets. ${top}s don't reset them.`,
+    };
+  }
+  const toSoft = (pool.softPity ?? pool.hardPity) - count;
+  const next = pool.featuredOdds === 'always' ? 'always the featured one'
+    : !hasGuarantee(pool) ? 'from the standard list'
+      : pity.guaranteed ? 'guaranteed featured' : `a ${pool.featuredOdds}`;
+  return {
+    title: left === 1 ? `Your next pull is ${withArticle(top)}`
+      : toSoft > 0 ? `${plural(toSoft, 'pull')} until soft pity`
+        : `${left} pulls until hard pity`,
+    note: `${pool.name}. ${count} of ${pool.hardPity}, next ${top} is ${next}.${toSoft > 0 ? '' : ' Soft pity is on.'}`,
+  };
 }

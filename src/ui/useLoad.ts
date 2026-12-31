@@ -25,6 +25,12 @@ export function useLoad<T>(load: () => Promise<T>) {
     setAttempt((n) => n + 1);
   }, [load]);
 
+  /** Loads again but keeps the old data on screen until the new data arrives. */
+  const reload = useCallback(async () => {
+    const data = await load();
+    setResult({ load, data });
+  }, [load]);
+
   const { data, error } = result.load === load ? result : {};
-  return { data, error, retry };
+  return { data, error, retry, reload };
 }

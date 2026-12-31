@@ -1,5 +1,5 @@
 import type { Pity } from '../../domain/types';
-import { describePity } from './describe';
+import { describePity } from '../../domain/describe';
 import styles from './LogPulls.module.css';
 import type { Target } from './targets';
 

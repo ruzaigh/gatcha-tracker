@@ -12,10 +12,11 @@
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "lint": "oxlint --deny-warnings",
-    "test:unit": "vitest run src",
+    "test:unit": "vitest run src scripts",
     "test:emulator": "firebase emulators:exec --only auth,firestore --project demo-gacha-tracker \"vitest run tests --mode development --no-file-parallelism\"",
     "test:e2e": "firebase emulators:exec --only auth,firestore --project demo-gacha-tracker \"npm run seed && playwright test\"",
     "test": "npm run typecheck && npm run lint && npm run test:unit && npm run test:emulator",
+    "sync": "tsx scripts/syncGames.ts",
     "admin": "tsx scripts/admin.ts",
     "deploy": "npm run build && firebase deploy --only firestore,hosting"
   },

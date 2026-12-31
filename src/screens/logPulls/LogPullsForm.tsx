@@ -1,13 +1,13 @@
 import { useState } from 'react';
+import { Link, useSearchParams } from 'react-router';
 import { getPity, savePull, undoPull } from '../../data/pulls';
-import { signOut } from '../../data/session';
 import { previewPulls, type BatchSize } from '../../domain/pullRules';
 import { EMPTY_PITY, pityKey, type Pity } from '../../domain/types';
 import { Button } from '../../ui/Button';
 import { Notice } from '../../ui/Notice';
 import { useAction } from '../../ui/useAction';
 import { useOnline } from '../../ui/useOnline';
-import { describePrompt, describeResult, plural } from './describe';
+import { describePrompt, describeResult, plural } from '../../domain/describe';
 import styles from './LogPulls.module.css';
 import { PullDots } from './PullDots';
 import { TargetPicker } from './TargetPicker';
@@ -25,8 +25,9 @@ interface Props {
 const SIZES: BatchSize[] = [1, 10];
 
 export function LogPullsForm({ uid, targets, initialPity }: Props) {
+  const [search] = useSearchParams();
   const [pity, setPity] = useState(initialPity);
-  const [draft, setDraft] = useDraft(uid, targets, initialPity);
+  const [draft, setDraft] = useDraft(uid, targets, initialPity, search.get('pool'));
   /** Pity after the save, while this entry can still be undone. */
   const [saved, setSaved] = useState<Pity | null>(null);
   const { busy, error, run } = useAction();
@@ -101,7 +102,7 @@ export function LogPullsForm({ uid, targets, initialPity }: Props) {
     <main className={styles.screen}>
       <header className={styles.header}>
         <h1>Log pulls</h1>
-        <Button variant="link" onClick={() => void run(signOut)}>Sign out</Button>
+        <Link to="/" className={styles.close}>Close</Link>
       </header>
 
       <fieldset className={styles.form} disabled={busy || saved !== null}>

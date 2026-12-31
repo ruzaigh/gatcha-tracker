@@ -1,9 +1,9 @@
 import {
-  collection, doc, getDocs, runTransaction, serverTimestamp,
-  type DocumentData, type Transaction,
+  collection, doc, getDocs, limit, orderBy, query, runTransaction, serverTimestamp,
+  type DocumentData, type Timestamp, type Transaction,
 } from 'firebase/firestore';
 import { copiesAfterUndo, countCopies, previewPulls, type BatchSize } from '../domain/pullRules';
-import { EMPTY_PITY, pityKey, type Outcome, type Pity, type Pool } from '../domain/types';
+import { EMPTY_PITY, pityKey, type Outcome, type Pity, type PityState, type Pool } from '../domain/types';
 import { DataError, guarded, requireConnection } from './errors';
 import { db } from './firebase';
 
@@ -27,7 +27,7 @@ export interface PullEntry {
   before: Pity;
 }
 
-interface SavedHit {
+export interface SavedHit {
   position: number;
   itemId: string | null;
   name: string;
@@ -35,7 +35,14 @@ interface SavedHit {
   outcome: Outcome;
 }
 
-const PLAYER_FIELDS = ['level', 'notes'];
+export interface SavedPull {
+  id: string;
+  gameId: string;
+  poolKey: string;
+  size: BatchSize;
+  hits: SavedHit[];
+  pulledAt: Date;
+}
 
 const pullsOf = (uid: string) => collection(db, 'users', uid, 'pulls');
 const pityRef = (uid: string, gameId: string, poolKey: string) =>
@@ -63,6 +70,31 @@ export const getPity = (uid: string) =>
     return new Map(docs.map((d) => [d.id, toPity(d.data())]));
   });
 
+/** The newest pull in any pool, or null. One read. */
+export const getLastPull = (uid: string) =>
+  guarded(async (): Promise<SavedPull | null> => {
+    const { docs } = await getDocs(query(pullsOf(uid), orderBy('pulledAt', 'desc'), limit(1)));
+    const data = docs[0]?.data();
+    return data
+      ? {
+        id: docs[0]!.id, gameId: data.gameId, poolKey: data.poolKey, size: data.size, hits: data.hits,
+        pulledAt: (data.pulledAt as Timestamp).toDate(),
+      }
+      : null;
+  });
+
+/**
+ * Sets pity by hand. Clearing lastPullId stops an older pull from being undone,
+ * which would put back the pity from before the correction.
+ */
+export async function correctPity(uid: string, gameId: string, poolKey: string, { count, guaranteed }: PityState): Promise<Pity> {
+  const pity: Pity = { count, guaranteed, lastPullId: null };
+  await transact(async (tx) => {
+    tx.set(pityRef(uid, gameId, poolKey), { gameId, poolKey, ...pity, updatedAt: serverTimestamp() }, { merge: true });
+  });
+  return pity;
+}
+
 /** Saves the pull, pity and collection together. Returns the new pity. */
 export function savePull(uid: string, entry: PullEntry): Promise<Pity> {
   const { pullId, gameId, poolKey, bannerId, size, hits } = entry;
@@ -72,10 +104,14 @@ export function savePull(uid: string, entry: PullEntry): Promise<Pity> {
 
   return transact(async (tx) => {
     // A transaction has to do all its reads before its first write.
-    const [game, pityDoc, ...items] = await Promise.all([
-      tx.get(doc(db, 'games', gameId)),
+    const itemIds = [...gained.keys()];
+    const gameRef = doc(db, 'games', gameId);
+    const [game, pityDoc, banner, items, listed] = await Promise.all([
+      tx.get(gameRef),
       tx.get(pity),
-      ...[...gained.keys()].map((id) => tx.get(itemRef(uid, id))),
+      bannerId ? tx.get(doc(gameRef, 'banners', bannerId)) : null,
+      Promise.all(itemIds.map((id) => tx.get(itemRef(uid, id)))),
+      Promise.all(itemIds.map((id) => tx.get(doc(gameRef, 'items', id)))),
     ]);
     const before = toPity(pityDoc.data());
     if (before.lastPullId === pullId) return before; // An earlier try did save.
@@ -85,6 +121,12 @@ export function savePull(uid: string, entry: PullEntry): Promise<Pity> {
 
     const pool = game.data()?.pools[poolKey] as Pool | undefined;
     if (!pool) throw new DataError('invalid', "That pool doesn't exist any more.");
+    if (banner && banner.data()?.poolKey !== poolKey) {
+      throw new DataError('invalid', "That banner isn't in this pool any more.");
+    }
+    if (listed.some((item) => !item.exists())) {
+      throw new DataError('invalid', "That item isn't in this game's list any more. Choose Not listed instead.");
+    }
     const preview = previewPulls(pool, before, size, hits);
     if (preview.problem) throw new DataError('invalid', "These pulls don't add up. Check them and try again.");
 
@@ -109,11 +151,12 @@ export function savePull(uid: string, entry: PullEntry): Promise<Pity> {
     });
     tx.set(pity, { gameId, poolKey, ...after, updatedAt: serverTimestamp() }, { merge: true });
     for (const item of items) {
-      // merge keeps the player's level and notes.
+      // merge keeps the player's notes.
       tx.set(item.ref, {
         gameId,
         name: names.get(item.id),
         copies: (item.data()?.copies ?? 0) + gained.get(item.id)!,
+        level: item.data()?.level ?? 1,
         updatedAt: serverTimestamp(),
       }, { merge: true });
     }
@@ -145,7 +188,7 @@ export function undoPull(uid: string, pullId: string): Promise<Pity> {
       if (!data) continue; // The player already removed it.
       const copies = copiesAfterUndo(
         data.copies, gained.get(item.id)!, pull.before.copies[item.id] ?? null,
-        PLAYER_FIELDS.some((field) => field in data),
+        data.level > 1 || Boolean(data.notes),
       );
       if (copies === null) tx.delete(item.ref);
       else tx.update(item.ref, { copies, updatedAt: serverTimestamp() });

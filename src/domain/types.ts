@@ -66,3 +66,24 @@ export type Outcome = 'won' | 'lost' | 'guaranteed' | 'none';
 
 export const EMPTY_PITY: Pity = { count: 0, guaranteed: false, lastPullId: null };
 export const pityKey = (gameId: string, poolKey: string) => `${gameId}_${poolKey}`;
+
+export type EventKind = 'event' | 'banner' | 'challenge';
+
+/** A row from the daily sync. Players only see it once an admin approves it. */
+export interface SyncedEvent {
+  gameId: string;
+  kind: EventKind;
+  externalId: string;
+  name: string;
+  startsAt: Date;
+  endsAt: Date | null;
+}
+
+export interface SyncedCharacter {
+  gameId: string;
+  externalId: string;
+  name: string;
+  rarity: number;
+  element: string;
+  weaponType: string;
+}

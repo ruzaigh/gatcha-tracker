@@ -6,7 +6,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { GAMES } from '../scripts/gameData';
 import { SAMPLE_INVITE } from '../scripts/sampleData';
 import { auth, db } from '../src/data/firebase';
-import { getPity, newPullId, savePull, undoPull, type PullEntry } from '../src/data/pulls';
+import { correctPity, getLastPull, getPity, newPullId, savePull, undoPull, type PullEntry } from '../src/data/pulls';
 import { join, register, signIn } from '../src/data/session';
 import { EMPTY_PITY, type Pity } from '../src/domain/types';
 
@@ -28,6 +28,9 @@ const pityNow = async () => (await getPity(uid)).get('hsr_character');
 beforeAll(async () => {
   await admin.doc('config/invite').set({ code: SAMPLE_INVITE });
   await admin.doc('games/hsr').set(GAMES.find((g) => g.id === 'hsr')!);
+  for (const { itemId, name } of [welt, acheron]) await admin.doc(`games/hsr/items/${itemId}`).set({ name });
+  await admin.doc('games/hsr/banners/running').set({ poolKey: 'character' });
+  await admin.doc('games/zzz/banners/elsewhere').set({ poolKey: 'character' });
 });
 beforeEach(async () => {
   uid = await newPlayer();
@@ -50,7 +53,7 @@ describe('savePull', () => {
 
     expect(after).toEqual({ count: 6, guaranteed: true, lastPullId: pull.pullId });
     expect(await pityNow()).toEqual(after);
-    expect(await read('collection/hsr_welt')).toMatchObject({ copies: 1, name: 'Welt' });
+    expect(await read('collection/hsr_welt')).toMatchObject({ copies: 1, level: 1, name: 'Welt' });
     expect(await read(`pulls/${pull.pullId}`)).toMatchObject({
       size: 10,
       hits: [{ position: 4, itemId: 'hsr_welt', atPity: 4, outcome: 'lost' }],
@@ -104,6 +107,24 @@ describe('savePull', () => {
     await expect(savePull(uid, entry({ before }))).rejects.toMatchObject({ code: 'invalid' });
   });
 
+  it.each([
+    ['an unknown banner', { bannerId: 'nope' }],
+    ["another game's banner", { bannerId: 'elsewhere' }],
+    ["another pool's banner", { bannerId: 'running', poolKey: 'weapon' }],
+    ['an unknown item', { hits: [{ position: 1, itemId: 'hsr_nobody', name: 'Nobody', featured: false }] }],
+  ])('saves nothing for %s', async (_, change) => {
+    const pull = entry(change);
+    await expect(savePull(uid, pull)).rejects.toMatchObject({ code: 'invalid' });
+    expect(await getPity(uid)).toEqual(new Map());
+    expect(await read(`pulls/${pull.pullId}`)).toBeUndefined();
+    expect(await read('collection/hsr_nobody')).toBeUndefined();
+  });
+
+  it('accepts a banner from this pool, and an item we do not list', async () => {
+    const hits = [{ position: 1, itemId: null, name: 'Not listed', featured: false }];
+    expect(await savePull(uid, entry({ bannerId: 'running', hits }))).toMatchObject({ count: 9, guaranteed: true });
+  });
+
   it('says so when the player is offline', async () => {
     vi.stubGlobal('navigator', { onLine: false });
     await expect(savePull(uid, entry())).rejects.toMatchObject({ code: 'offline' });
@@ -133,5 +154,24 @@ describe('undoPull', () => {
     await savePull(uid, pull);
     await undoPull(uid, pull.pullId);
     await expect(undoPull(uid, pull.pullId)).rejects.toMatchObject({ code: 'notLatest' });
+  });
+});
+
+describe('Overview data', () => {
+  it('finds the newest pull across pools', async () => {
+    expect(await getLastPull(uid)).toBeNull();
+    await savePull(uid, entry());
+    const newest = entry({ poolKey: 'standard', size: 1, hits: [{ position: 1, ...welt }] });
+    await savePull(uid, newest);
+    expect(await getLastPull(uid)).toMatchObject({ id: newest.pullId, size: 1, hits: [{ name: 'Welt' }] });
+  });
+
+  it('corrects pity, and stops older pulls undoing the correction', async () => {
+    const pull = entry();
+    await savePull(uid, pull);
+    await correctPity(uid, 'hsr', 'character', { count: 40, guaranteed: true });
+    expect(await pityNow()).toEqual({ count: 40, guaranteed: true, lastPullId: null });
+    await expect(undoPull(uid, pull.pullId)).rejects.toMatchObject({ code: 'notLatest' });
+    await expect(correctPity(uid, 'hsr', 'character', { count: 90, guaranteed: false })).rejects.toMatchObject({ code: 'denied' });
   });
 });

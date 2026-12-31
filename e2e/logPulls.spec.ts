@@ -1,14 +1,12 @@
 import { expect, test, type Page } from '@playwright/test';
-import { SAMPLE_INVITE, SAMPLE_PASSWORD } from '../scripts/sampleData';
+import { SAMPLE_INVITE } from '../scripts/sampleData';
+import { button, signIn } from './helpers';
 
-const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name });
 const dot = (page: Page, position: number) => button(page, new RegExp(`^Pull ${position},`));
 
-async function signIn(page: Page) {
-  await page.goto('/');
-  await page.getByLabel('Email').fill('player@example.com');
-  await page.getByLabel('Password').fill(SAMPLE_PASSWORD);
-  await button(page, 'Sign in').click();
+async function openLogPulls(page: Page) {
+  await signIn(page, 'player@example.com');
+  await page.getByRole('navigation').getByRole('link', { name: 'Log pulls' }).click();
   await expect(page.getByRole('heading', { name: 'Log pulls' })).toBeVisible();
 }
 
@@ -25,7 +23,8 @@ test('register, get the invite code wrong, then join', async ({ page }) => {
 
   await page.getByLabel('Invite code').fill(SAMPLE_INVITE);
   await button(page, 'Join').click();
-  await expect(page.getByText('Honkai: Star Rail. Pity 0, 50/50')).toBeVisible();
+  await expect(page.getByRole('heading', { name: '74 pulls until soft pity' })).toBeVisible();
+  await expect(page.getByText('each pool shows up here')).toBeVisible();
 });
 
 test('a wrong password is explained', async ({ page }) => {
@@ -37,7 +36,7 @@ test('a wrong password is explained', async ({ page }) => {
 });
 
 test('log a 10-pull with a 5★, then undo it', async ({ page }) => {
-  await signIn(page);
+  await openLogPulls(page);
   await expect(page.getByText('Honkai: Star Rail. Pity 72, 50/50')).toBeVisible();
   await expect(page.getByText('Pity will be 82')).toBeVisible();
 
@@ -75,7 +74,7 @@ test('log a 10-pull with a 5★, then undo it', async ({ page }) => {
 });
 
 test('offline keeps the entry, even through a reload', async ({ page, context }) => {
-  await signIn(page);
+  await openLogPulls(page);
   await page.getByLabel('Banner or pool').selectOption({ label: 'Miyabi banner' });
   await expect(page.getByText('Pity 57, guaranteed')).toBeVisible();
   await button(page, '1 pull').click();
@@ -93,9 +92,9 @@ test('offline keeps the entry, even through a reload', async ({ page, context })
 });
 
 test('two devices: the second sees the new pity before saving', async ({ page, browser }) => {
-  await signIn(page);
+  await openLogPulls(page);
   const other = await (await browser.newContext()).newPage();
-  await signIn(other);
+  await openLogPulls(other);
   for (const device of [page, other]) {
     await device.getByLabel('Banner or pool').selectOption({ label: 'Jinhsi banner' });
     await button(device, '1 pull').click();
@@ -110,7 +109,7 @@ test('two devices: the second sees the new pity before saving', async ({ page, b
 
 test('every tap target is at least 44px and nothing scrolls sideways', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
-  await signIn(page);
+  await openLogPulls(page);
   await dot(page, 3).click();
   await expect(page.getByRole('heading', { name: 'Who was it?' })).toBeVisible();
   for (const control of await page.locator('button, select, input, a').all()) {

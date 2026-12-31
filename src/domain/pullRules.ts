@@ -96,15 +96,15 @@ export const duplicates = (copies: number) => Math.max(0, copies - 1);
 
 /**
  * Copies left after undoing a pull. Subtracting, rather than restoring the old number,
- * keeps any correction made since. null means the pull created the entry and nothing
- * else has been added to it, so it can go.
+ * keeps any correction made since. null means the pull created the entry and the
+ * player hasn't edited it since, so it can go.
  */
 export function copiesAfterUndo(
   current: number,
   gained: number,
   before: number | null,
-  hasPlayerNotes: boolean,
+  edited: boolean,
 ): number | null {
   const copies = Math.max(0, current - gained);
-  return copies === 0 && before === null && !hasPlayerNotes ? null : copies;
+  return copies === 0 && before === null && !edited ? null : copies;
 }
