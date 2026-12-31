@@ -1,0 +1,20 @@
+.primary, .outline {
+  min-height: 52px;
+  padding: 0 24px;
+  border: 2px solid var(--navy);
+  border-radius: 26px;
+  font-weight: 700;
+  font-size: 17px;
+}
+.primary { background: var(--navy); color: #fff; }
+.outline { background: transparent; }
+
+.link {
+  min-height: 44px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--link);
+  font-weight: 700;
+  text-decoration: underline;
+}
