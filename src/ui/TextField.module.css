@@ -1,0 +1,9 @@
+.field { display: flex; flex-direction: column; gap: 6px; }
+.label { font-weight: 700; }
+.input {
+  min-height: 52px;
+  padding: 0 16px;
+  border: 2px solid #7d87a8;
+  border-radius: 16px;
+  background: #fff;
+}

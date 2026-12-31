@@ -1,0 +1,200 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Anything not matched below is denied. That includes config/invite: only the
+    // rules themselves and the Admin SDK can read it.
+
+    // ---------- Who is asking ----------
+    function signedIn() { return request.auth != null; }
+    function isAdmin() { return signedIn() && request.auth.token.get('admin', false) == true; }
+    function isMember() {
+      return signedIn() && exists(/databases/$(database)/documents/members/$(request.auth.uid));
+    }
+    function owns(uid) { return signedIn() && request.auth.uid == uid && isMember(); }
+
+    // ---------- Field checks ----------
+    function hasFields(data, required, optional) {
+      return data.keys().hasAll(required) && data.keys().hasOnly(required.concat(optional));
+    }
+    function text(value, min, max) {
+      return value is string && value.size() >= min && value.size() <= max;
+    }
+    function whole(value, min, max) { return value is int && value >= min && value <= max; }
+    function id(value) { return value is string && value.matches('^[A-Za-z0-9_-]{1,80}$'); }
+    function kind(value) { return value in ['character', 'weapon', 'bangboo']; }
+    function pityState(data) { return whole(data.count, 0, 9999) && data.guaranteed is bool; }
+
+    // ---------- Joining ----------
+    match /members/{uid} {
+      allow get: if signedIn() && request.auth.uid == uid;
+      allow create: if signedIn() && request.auth.uid == uid
+        && hasFields(request.resource.data, ['inviteCode', 'joinedAt'], [])
+        && text(request.resource.data.inviteCode, 20, 100)
+        && request.resource.data.inviteCode
+            == get(/databases/$(database)/documents/config/invite).data.code
+        && request.resource.data.joinedAt == request.time;
+    }
+
+    // ---------- A player's own data ----------
+    match /users/{uid} {
+      allow get: if owns(uid);
+      // existsAfter: joining writes the member and the profile in one batch.
+      allow create, update: if signedIn() && request.auth.uid == uid
+        && existsAfter(/databases/$(database)/documents/members/$(uid))
+        && hasFields(request.resource.data, ['displayName'], [])
+        && text(request.resource.data.displayName, 1, 40);
+
+      match /pulls/{pullId} {
+        function before(data) {
+          return hasFields(data, ['count', 'guaranteed', 'lastPullId', 'copies'], [])
+            && pityState(data)
+            && (data.lastPullId == null || id(data.lastPullId))
+            && data.copies is map && data.copies.size() <= 6;
+        }
+        // Reading a missing field refuses the write, so 5 known fields means exactly these 5.
+        // Written out in full because each function call counts towards the limit below.
+        function hit(h) {
+          return h.size() == 5
+            && h.position is int && h.position >= 1 && h.position <= 10
+            && (h.itemId == null || h.itemId.matches('^[A-Za-z0-9_-]{1,80}$'))
+            && h.name.size() >= 1 && h.name.size() <= 80 && h.name is string
+            && h.atPity is int && h.atPity >= 1 && h.atPity <= 9999
+            && h.outcome in ['won', 'lost', 'guaranteed', 'none'];
+        }
+        // Rules have no loops and a limit of 1,000 expressions per request, so a batch can
+        // hold 6 hits (MAX_HITS in pullRules.ts). Seven in ten pulls at 4% is 1 in 60 million.
+        function hits(list) {
+          let n = list.size();
+          return list is list && n <= 6
+            && (n < 1 || hit(list[0])) && (n < 2 || hit(list[1])) && (n < 3 || hit(list[2]))
+            && (n < 4 || hit(list[3])) && (n < 5 || hit(list[4])) && (n < 6 || hit(list[5]));
+        }
+        allow read, delete: if owns(uid);
+        allow create: if owns(uid) && id(pullId)
+          && hasFields(request.resource.data,
+              ['gameId', 'poolKey', 'bannerId', 'size', 'hits', 'before', 'after', 'pulledAt'], [])
+          && id(request.resource.data.gameId)
+          && id(request.resource.data.poolKey)
+          && (request.resource.data.bannerId == null || id(request.resource.data.bannerId))
+          && request.resource.data.size in [1, 10]
+          && hits(request.resource.data.hits)
+          && request.resource.data.hits.size() <= request.resource.data.size
+          && before(request.resource.data.before)
+          && hasFields(request.resource.data.after, ['count', 'guaranteed'], [])
+          && pityState(request.resource.data.after)
+          && request.resource.data.pulledAt == request.time;
+      }
+
+      match /pity/{key} {
+        function valid(data) {
+          let pool = get(/databases/$(database)/documents/games/$(data.gameId)).data.pools[data.poolKey];
+          return pityState(data)
+            && (!pool.resetsOnTop || data.count < pool.hardPity)
+            && (!data.guaranteed || pool.featuredOdds in ['50/50', '75/25']);
+        }
+        allow read: if owns(uid);
+        allow create, update: if owns(uid)
+          && hasFields(request.resource.data,
+              ['gameId', 'poolKey', 'count', 'guaranteed', 'lastPullId', 'updatedAt'], [])
+          && id(request.resource.data.gameId)
+          && id(request.resource.data.poolKey)
+          && key == request.resource.data.gameId + '_' + request.resource.data.poolKey
+          && (request.resource.data.lastPullId == null || id(request.resource.data.lastPullId))
+          && request.resource.data.updatedAt == request.time
+          && valid(request.resource.data);
+      }
+
+      match /collection/{itemId} {
+        allow read, delete: if owns(uid);
+        allow create, update: if owns(uid) && id(itemId)
+          && hasFields(request.resource.data, ['gameId', 'name', 'copies', 'updatedAt'], ['level', 'notes'])
+          && id(request.resource.data.gameId)
+          && text(request.resource.data.name, 1, 80)
+          && whole(request.resource.data.copies, 0, 999)
+          && (!('level' in request.resource.data) || whole(request.resource.data.level, 1, 999))
+          && (!('notes' in request.resource.data) || text(request.resource.data.notes, 0, 500))
+          && request.resource.data.updatedAt == request.time;
+      }
+
+      match /stamina/{gameId} {
+        // Values can go over a game's cap (refill items), so this is only a sanity limit.
+        allow read, delete: if owns(uid);
+        allow create, update: if owns(uid) && id(gameId)
+          && exists(/databases/$(database)/documents/games/$(gameId))
+          && hasFields(request.resource.data, ['value', 'reserve', 'updatedAt'], [])
+          && whole(request.resource.data.value, 0, 9999)
+          && whole(request.resource.data.reserve, 0, 9999)
+          && request.resource.data.updatedAt == request.time;
+      }
+
+      match /cleared/{eventId} {
+        allow read, delete: if owns(uid);
+        allow create: if owns(uid) && id(eventId)
+          && hasFields(request.resource.data, ['clearedAt'], [])
+          && request.resource.data.clearedAt == request.time;
+      }
+    }
+
+    // ---------- Game data ----------
+    match /games/{gameId} {
+      // Pity numbers live here and only `npm run admin -- upload-games` can change them.
+      allow read: if isMember();
+
+      match /items/{itemId} {
+        allow read: if isMember();
+        allow delete: if isAdmin();
+        allow create, update: if isAdmin() && id(itemId)
+          && hasFields(request.resource.data, ['name', 'kind', 'rarity', 'inStandardPool'], [])
+          && text(request.resource.data.name, 1, 80)
+          && kind(request.resource.data.kind)
+          && text(request.resource.data.rarity, 1, 10)
+          && request.resource.data.inStandardPool is bool;
+      }
+
+      match /banners/{bannerId} {
+        function featured(items, i) {
+          return items.size() <= i || (
+            hasFields(items[i], ['itemId', 'name', 'kind'], [])
+            && id(items[i].itemId) && text(items[i].name, 1, 80) && kind(items[i].kind));
+        }
+        allow delete: if isAdmin();
+        allow create, update: if isAdmin() && id(bannerId)
+          && hasFields(request.resource.data,
+              ['gameId', 'poolKey', 'name', 'featured', 'startsAt', 'endsAt'], [])
+          && request.resource.data.gameId == gameId
+          && id(request.resource.data.poolKey)
+          && text(request.resource.data.name, 1, 80)
+          && request.resource.data.featured is list
+          && request.resource.data.featured.size() <= 4
+          && featured(request.resource.data.featured, 0) && featured(request.resource.data.featured, 1)
+          && featured(request.resource.data.featured, 2) && featured(request.resource.data.featured, 3)
+          && request.resource.data.startsAt is timestamp
+          && request.resource.data.endsAt is timestamp
+          && request.resource.data.startsAt < request.resource.data.endsAt;
+      }
+    }
+    // One query for every game's banners, instead of one per game.
+    match /{path=**}/banners/{bannerId} {
+      allow read: if isMember();
+    }
+
+    // ---------- Synced rows ----------
+    // The sync script writes these. Admins can only flip the two switches.
+    function syncedRead() { return isAdmin() || (isMember() && resource.data.approved == true); }
+    function syncedReview() {
+      return isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['approved', 'locked'])
+        && request.resource.data.approved is bool
+        && request.resource.data.locked is bool;
+    }
+    match /syncedEvents/{eventId} {
+      allow read: if syncedRead();
+      allow update: if syncedReview();
+    }
+    match /syncedCharacters/{characterId} {
+      allow read: if syncedRead();
+      allow update: if syncedReview();
+    }
+  }
+}

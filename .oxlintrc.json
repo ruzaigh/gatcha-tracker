@@ -1,0 +1,15 @@
+{
+  "plugins": ["react", "typescript", "import"],
+  "rules": {
+    "react/no-danger": "error",
+    "react/rules-of-hooks": "error",
+    "react/exhaustive-deps": "error",
+    "no-restricted-imports": ["error", {
+      "patterns": [{ "group": ["firebase", "firebase/*"], "message": "Only src/data may use Firebase." }]
+    }]
+  },
+  "overrides": [
+    { "files": ["src/data/**", "tests/**"], "rules": { "no-restricted-imports": "off" } }
+  ],
+  "ignorePatterns": ["dist"]
+}

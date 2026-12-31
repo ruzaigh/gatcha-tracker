@@ -1,0 +1,17 @@
+node_modules/
+dist/
+test-results/
+playwright-report/
+*.log
+.firebase/
+.DS_Store
+
+# Settings for your real project. .env.example and .env.development are safe to commit.
+.env
+.env.local
+.env.*.local
+
+# Service account keys. Never commit one.
+*service-account*.json
+*serviceAccount*.json
+*firebase-adminsdk*.json
